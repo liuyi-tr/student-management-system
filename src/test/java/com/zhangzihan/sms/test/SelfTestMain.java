@@ -826,6 +826,31 @@ public class SelfTestMain {
                     check(nonWhiteRatio(scImg) > 0.005, "成绩录入对话框渲染正常");
                     scoreDlg.dispose();
 
+                    // 批量录入回归：多选两名学生后只勾选体育录入 85，其余三科必须保持每人各自的原成绩
+                    StudentService batchSs = new StudentService(new FileStudentDao(dir("ui-batch-data")));
+                    Student batchA = batchSs.addStudent("批量甲", "男", "2006-01-01", "计算机2401", 90, 91, 92, 93);
+                    Student batchB = batchSs.addStudent("批量乙", "女", "2006-02-02", "计算机2401", 60, 61, 62, 63);
+                    List<String> batchIds = Arrays.asList(batchA.getId(), batchB.getId());
+                    ScoreEditDialog batchDlg = new ScoreEditDialog(null, batchSs, batchIds);
+                    AbstractButton sportBox = findByText(batchDlg, "体育");
+                    sportBox.doClick();
+                    neighborField(sportBox, 1).setText("85");
+                    clickAndClosePopup(findByText(batchDlg, "保存成绩"));
+                    eq("90.00/91.00/92.00/85.00", scoreLine(batchSs.findById(batchA.getId())), "批量录入只修改勾选的体育（批量甲）");
+                    eq("60.00/61.00/62.00/85.00", scoreLine(batchSs.findById(batchB.getId())), "批量录入只修改勾选的体育（批量乙）");
+
+                    // 批量模式下在窗口内按学号重新定位另一名学生后，保存只应作用于窗口当前显示的这名学生
+                    Student located = batchSs.addStudent("批量丙", "男", "2006-03-03", "计算机2401", 40, 41, 42, 43);
+                    ScoreEditDialog relocateDlg = new ScoreEditDialog(null, batchSs, batchIds);
+                    AbstractButton locateBtn = findByText(relocateDlg, "查询并加载");
+                    neighborField(locateBtn, -1).setText(located.getId());
+                    clickAndClosePopup(locateBtn);
+                    neighborField(findByText(relocateDlg, "数学"), 1).setText("100");
+                    clickAndClosePopup(findByText(relocateDlg, "保存成绩"));
+                    eq("100.00/41.00/42.00/43.00", scoreLine(batchSs.findById(located.getId())), "重新定位后保存到窗口当前显示的学生（批量丙）");
+                    eq("90.00/91.00/92.00/85.00", scoreLine(batchSs.findById(batchA.getId())), "重新定位后不再改动最初多选的学生（批量甲）");
+                    eq("60.00/61.00/62.00/85.00", scoreLine(batchSs.findById(batchB.getId())), "重新定位后不再改动最初多选的学生（批量乙）");
+
                     RegisterDialog regDlg = new RegisterDialog(null, auth, u -> {});
                     paintOffscreen(regDlg, 520, 520);
                     regDlg.dispose();
@@ -916,6 +941,54 @@ public class SelfTestMain {
         if (root instanceof Container) {
             for (Component c : ((Container) root).getComponents()) collectButtons(c, out);
         }
+    }
+
+    /** 在组件树中按显示文字查找按钮或勾选框，找不到返回 null */
+    private static AbstractButton findByText(Component root, String text) {
+        if (root instanceof AbstractButton && text.equals(((AbstractButton) root).getText())) {
+            return (AbstractButton) root;
+        }
+        if (root instanceof Container) {
+            for (Component c : ((Container) root).getComponents()) {
+                AbstractButton found = findByText(c, text);
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    /** 取同一父容器内相邻位置的输入框：offset=1 为后一个组件，-1 为前一个组件 */
+    private static JTextField neighborField(Component c, int offset) {
+        Container parent = c.getParent();
+        for (int i = 0; i < parent.getComponentCount(); i++) {
+            if (parent.getComponent(i) == c) return (JTextField) parent.getComponent(i + offset);
+        }
+        throw new AssertionError("未找到相邻输入框");
+    }
+
+    /** 点击会弹出提示框的按钮：JOptionPane 是模态的，用定时器自动关闭它，避免阻塞自检 */
+    private static void clickAndClosePopup(AbstractButton button) {
+        javax.swing.Timer closer = new javax.swing.Timer(30, e -> {
+            for (Window w : Window.getWindows()) {
+                if (w instanceof JDialog && w.isShowing()
+                        && ((JDialog) w).getContentPane().getComponentCount() == 1
+                        && ((JDialog) w).getContentPane().getComponent(0) instanceof JOptionPane) {
+                    w.dispose();
+                }
+            }
+        });
+        closer.start();
+        try {
+            button.doClick();
+        } finally {
+            closer.stop();
+        }
+    }
+
+    /** 四科成绩拼成一行文字，方便整体比对 */
+    private static String scoreLine(Student s) {
+        return Student.formatScore(s.getMathScore()) + "/" + Student.formatScore(s.getJavaScore()) + "/"
+                + Student.formatScore(s.getEnglishScore()) + "/" + Student.formatScore(s.getSportScore());
     }
 
     static BufferedImage paintOffscreen(Component comp, int width, int height) {

@@ -5,6 +5,7 @@ import com.zhangzihan.sms.service.StudentService;
 
 import javax.swing.*;
 import java.awt.*;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -19,6 +20,8 @@ public class ScoreEditDialog extends JDialog {
     private final JCheckBox[] checks = new JCheckBox[4];
     private final JTextField[] fields = new JTextField[4];
     private String targetId;
+    /** 批量模式（多选学生）下要写入的学号；单个学生模式（含在窗口内重新按学号定位之后）为 null */
+    private List<String> batchIds;
 
     public ScoreEditDialog(Window owner, StudentService service, List<String> initialIds) {
         super(owner, "分课程成绩录入 / 修改", ModalityType.APPLICATION_MODAL);
@@ -100,9 +103,9 @@ public class ScoreEditDialog extends JDialog {
                         StudentService.validateScore(vals[i]);
                     }
                 }
-                if (initialIds != null && initialIds.size() > 1) {
+                if (batchIds != null) {
                     int n = 0;
-                    for (String id : initialIds) {
+                    for (String id : batchIds) {
                         try {
                             service.updateCourseScores(id, vals[0], vals[1], vals[2], vals[3]);
                             n++;
@@ -129,8 +132,10 @@ public class ScoreEditDialog extends JDialog {
         locateField.addActionListener(e -> loadByInput());
         if (initialIds != null && !initialIds.isEmpty()) {
             targetId = initialIds.get(0);
+            if (initialIds.size() > 1) batchIds = new ArrayList<String>(initialIds);
             showStudent(service.findById(targetId), initialIds.size());
         }
+        applyDefaultChecks();
         setContentPane(root);
     }
 
@@ -138,9 +143,23 @@ public class ScoreEditDialog extends JDialog {
         try {
             Student st = requireFromInput();
             targetId = st.getId();
+            batchIds = null; // 重新按学号定位后退出批量模式，保存时只修改窗口当前显示的这名学生
             showStudent(st, 1);
+            applyDefaultChecks();
         } catch (Exception ex) {
             UiTheme.warn(this, ex.getMessage());
+        }
+    }
+
+    /**
+     * 单个学生模式默认四科全选（预填的是该生自己的成绩）；批量模式预填的只是预览学生的成绩，
+     * 默认一科都不勾选，避免保存时把预览学生的成绩写给所有选中的学生。
+     */
+    private void applyDefaultChecks() {
+        boolean checked = batchIds == null;
+        for (int i = 0; i < 4; i++) {
+            checks[i].setSelected(checked);
+            fields[i].setEnabled(checked);
         }
     }
 
